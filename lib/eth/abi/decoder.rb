@@ -176,8 +176,22 @@ module Eth
           i * 1.0 / 2 ** low
         when "bool"
 
-          # decoded boolean
-          data[-1] == Constant::BYTE_ONE
+          # a bool is a uint8 restricted to 0 or 1, left-padded to 32 bytes, so
+          # every byte ahead of the last must be zero and the last must be
+          # either 0 or 1; anything else is a malformed encoding
+          raise DecodingError, "Invalid boolean: non-zero high bytes" unless data[0...-1].to_s.each_byte.all?(&:zero?)
+          case data[-1]
+          when Constant::BYTE_ONE
+
+            # decoded boolean true
+            true
+          when Constant::BYTE_ZERO, nil
+
+            # decoded boolean false
+            false
+          else
+            raise DecodingError, "Invalid boolean: last byte is neither 0 nor 1"
+          end
         else
           raise DecodingError, "Unknown primitive type: #{type.base_type}"
         end

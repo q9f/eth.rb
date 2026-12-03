@@ -84,6 +84,31 @@ describe Abi::Decoder do
     expect { Abi::Decoder.primitive_type(Abi::Type.new("foo", 32, []), "bar") }.to raise_error Abi::DecodingError
   end
 
+  it "rejects malformed boolean words" do
+
+    # The ABI encodes a bool as a uint8 restricted to 0 or 1, left-padded to
+    # 32 bytes, so every byte ahead of the last must be zero and the last must
+    # be either 0 or 1. See the Solidity ABI spec and go-ethereum's readBool
+    # (errBadBool).
+    valid_true = Abi::Encoder.type(t_bool, true)
+    valid_false = Abi::Encoder.type(t_bool, false)
+    expect(Abi::Decoder.type(t_bool, valid_true)).to eq true
+    expect(Abi::Decoder.type(t_bool, valid_false)).to eq false
+
+    # a last byte other than 0 or 1 must be rejected, not silently read as false
+    word_two = Util.zpad_int 2
+    expect { Abi::Decoder.type(t_bool, word_two) }.to raise_error Abi::DecodingError
+    expect { Abi::Decoder.primitive_type(t_bool, word_two) }.to raise_error Abi::DecodingError
+
+    # non-zero high bytes must be rejected, not silently read as true
+    dirty_true = Util.zpad_int((1 << 16) | 1)
+    expect { Abi::Decoder.type(t_bool, dirty_true) }.to raise_error Abi::DecodingError
+    expect { Abi::Decoder.primitive_type(t_bool, dirty_true) }.to raise_error Abi::DecodingError
+
+    # the full head/tail decoder rejects it too
+    expect { Abi.decode(["bool"], word_two) }.to raise_error Abi::DecodingError
+  end
+
   describe "static arrays with dynamic elements" do
     let(:tuple_type) { Abi::Type.parse("(string)", [{ "type" => "string" }]) }
     let(:array_type) do
