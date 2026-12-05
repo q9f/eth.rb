@@ -26,7 +26,10 @@ Gem::Specification.new do |spec|
     "source_code_uri" => "https://github.com/q9f/eth.rb",
   }.freeze
 
-  spec.files = `git ls-files -z`.split("\x0").reject { |f| f.match(%r{^(test|spec|features)/}) }
+  # Benchmarks and design docs are development-only: they must not ship in
+  # the gem, otherwise `require "eth"` in a consumer can pick up
+  # benchmark/support/harness.rb and the results snapshots.
+  spec.files = `git ls-files -z`.split("\x0").reject { |f| f.match(%r{^(test|spec|features|benchmark|docs)/}) }
   spec.bindir = "exe"
   spec.executables = spec.files.grep(%r{^exe/}) { |f| File.basename(f) }
   spec.require_paths = ["lib", "abis"]

@@ -92,6 +92,21 @@ rspec
 
 The goal is to have 100% unit-test coverage for all code inside this gem.
 
+## Benchmarks
+Micro-benchmarks for the codec, RLP, key, and transaction paths. They use only
+the standard library and are not part of CI:
+
+```shell
+rake bench           # every suite
+rake bench:run[abi]  # one suite: abi | util | rlp_key_tx
+rake bench:compare   # previous run vs latest run, per case
+```
+
+Run snapshots go to `benchmark/results/` (gitignored). The measured baseline,
+the proposed optimizations, and the staged plan are in
+[docs/PERFORMANCE.md](./docs/PERFORMANCE.md); the corresponding issue list is
+in [docs/PERFORMANCE_ISSUES.md](./docs/PERFORMANCE_ISSUES.md).
+
 ## Contributing
 Pull requests are welcome! To contribute, please consider the following:
 * Code should be fully documented. Run `yard doc` and make sure it does not yield any warnings or undocumented sets.
