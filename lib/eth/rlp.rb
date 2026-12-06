@@ -44,20 +44,71 @@ module Eth
     # A wrapper to represent already RLP-encoded data.
     class Data < String; end
 
+    # Whether the optional eth-native backend was explicitly enabled.
+    # The default backend is always the pure-Ruby implementation; eth.rb
+    # does not depend on eth-native and never switches automatically.
+    @native_backend = false
+
     # Performes an {Eth::Rlp::Encoder} on any ruby object.
+    #
+    # Routes to the enabled eth-native backend, whose results are
+    # differential-tested against this implementation, or falls back to the
+    # pure-Ruby {Eth::Rlp::Encoder}.
     #
     # @param obj [Object] any ruby object.
     # @return [String] a packed, RLP-encoded item.
     def encode(obj)
+      return Eth::Native::Rlp.encode(obj) if native_backend?
       Rlp::Encoder.perform obj
     end
 
     # Performes an {Eth::Rlp::Decoder} on any RLP-encoded item.
     #
+    # Routes to the enabled eth-native backend, whose results are
+    # differential-tested against this implementation, or falls back to the
+    # pure-Ruby {Eth::Rlp::Decoder}.
+    #
     # @param rlp [String] a packed, RLP-encoded item.
     # @return [Object] a decoded ruby object.
     def decode(rlp)
+      return Eth::Native::Rlp.decode(rlp) if native_backend?
       Rlp::Decoder.perform rlp
+    end
+
+    # Opts in to the eth-native acceleration for {encode} and {decode}.
+    #
+    # Requires the `eth-native` gem (CRuby 4.0 only). Loading and self-check
+    # failures surface here as `Eth::Native::LoadError`. `ETH_NATIVE=0`
+    # keeps the backend inactive even after enabling.
+    #
+    # @return [Boolean] true when the backend became active.
+    # @raise [LoadError] if eth-native is not installed or fails self-check.
+    def enable_native_backend!
+      unless defined? Eth::Native
+        begin
+          require "eth/native"
+        rescue LoadError
+          raise LoadError, "the native RLP backend requires the eth-native gem"
+        end
+      end
+      @native_backend = true
+      native_backend?
+    end
+
+    # Returns to the pure-Ruby implementation.
+    #
+    # @return [Boolean] false.
+    def disable_native_backend!
+      @native_backend = false
+    end
+
+    # Reports whether {encode}/{decode} currently route through the
+    # eth-native extension: explicitly enabled, loaded, self-checked, and
+    # not disabled via ETH_NATIVE=0.
+    #
+    # @return [Boolean] true when calls are routed to the native backend.
+    def native_backend?
+      @native_backend && defined?(Eth::Native::Rlp) && Eth::Native.available? && !Eth::Native.disabled?
     end
   end
 end
