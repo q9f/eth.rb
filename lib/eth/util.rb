@@ -95,19 +95,18 @@ module Eth
     # Checks if a string is hexadecimal.
     #
     # @param str [String] a string to be checked.
-    # @return [MatchData, nil] a match if true; `nil` if not.
+    # @return [Boolean] true if hexadecimal; `false` if not.
     def hex?(str)
-      return unless str.is_a? String
-      str = remove_hex_prefix str
-      str.match /\A[0-9a-fA-F]*\z/
+      return false unless str.is_a? String
+      str.match? /\A(?:0[xX])?[0-9a-fA-F]*\z/
     end
 
     # Checks if a string is prefixed with `0x`.
     #
     # @param hex [String] a string to be checked.
-    # @return [String] a match if true; `nil` if not.
+    # @return [Boolean] true if prefixed with `0x` or `0X`; `false` if not.
     def prefixed?(hex)
-      hex.match /\A0x/i
+      hex.start_with? "0x", "0X"
     end
 
     # Serializes an unsigned integer to big endian.
@@ -120,7 +119,10 @@ module Eth
       unless num.is_a? Integer and num >= 0 and num <= Constant::UINT_MAX
         raise ArgumentError, "Integer invalid or out of range: #{num}"
       end
-      Rlp::Sedes.big_endian_int.serialize num
+      return Constant::BYTE_EMPTY if num == 0
+      hex = num.to_s(16)
+      hex = "0#{hex}" if hex.size.odd?
+      [hex].pack("H*")
     end
 
     # Converts an integer to big endian.
@@ -134,7 +136,7 @@ module Eth
           num.to_s(16)
         end
       hex = "0#{hex}" if hex.size.odd?
-      hex_to_bin hex
+      [hex].pack("H*")
     end
 
     # Deserializes big endian data string to integer.
@@ -245,7 +247,16 @@ module Eth
     # @param len [Integer] number of symbols for the final string.
     # @return [String] a zero-padded serialized string of wanted size.
     def zpad_int(num, len = 32)
-      zpad serialize_int_to_big_endian(num), len
+      num = num.to_i(16) if hex? num
+      unless num.is_a? Integer and num >= 0 and num <= Constant::UINT_MAX
+        raise ArgumentError, "Integer invalid or out of range: #{num}"
+      end
+      return Constant::BYTE_ZERO * len if num == 0
+      hex = num.to_s(16)
+      hex = "0#{hex}" if hex.size.odd?
+      bin = [hex].pack("H*")
+      return bin if bin.size >= len
+      Constant::BYTE_ZERO * (len - bin.size) + bin
     end
   end
 end

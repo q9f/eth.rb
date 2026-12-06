@@ -233,6 +233,11 @@ describe Util do
       expect(Util.zpad_int 16, 3).to eq "\x00\x00\x10"
       expect(Util.zpad_int 55, 10).to eq "\x00\x00\x00\x00\x00\x00\x00\x00\x007"
     end
+
+    it "refuses out-of-range numbers when padding" do
+      expect { Util.zpad_int(-1) }.to raise_error ArgumentError
+      expect { Util.zpad_int(2 ** 256) }.to raise_error ArgumentError
+    end
   end
 
   describe ".str_to_bytes .bytes_to_str" do

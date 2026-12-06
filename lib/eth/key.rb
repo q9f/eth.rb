@@ -24,6 +24,20 @@ module Eth
   # The {Eth::Key} class to handle Secp256k1 private/public key-pairs.
   class Key
 
+    # The shared randomized libsecp256k1 context used for signing and
+    # recovering, created on first use. Contexts are thread-safe and their
+    # initialization is expensive (a randomized context costs roughly ten
+    # times a plain one), so building one per call wastes work:
+    # `Secp256k1::Context.new` dominates `Key#sign` and `Signature.recover`.
+    #
+    # Randomization is the side-channel hardening measure, so it is kept: the
+    # context is randomized once and reused, not replaced by a plain context.
+    #
+    # @api private
+    def self.context
+      @context ||= Secp256k1::Context.create
+    end
+
     # The {Eth::Key::Decrypter} class to handle PBKDF2-SHA-256 decryption.
     autoload :Decrypter, "eth/key/decrypter"
 
@@ -42,20 +56,23 @@ module Eth
     # @param priv [String] binary string of private key data.
     def initialize(priv: nil)
 
-      # Creates a new, randomized libsecp256k1 context.
-      ctx = Secp256k1::Context.new context_randomization_bytes: SecureRandom.random_bytes(32)
+      # reuse the shared, randomized libsecp256k1 context
+      ctx = Key.context
 
-      # Creates a new random key pair (public, private).
-      key = ctx.generate_key_pair
+      # Creates a new random key pair (public, private) only when no private
+      # key is supplied. Generating one unconditionally and discarding it was
+      # pure waste: it costs a CSPRNG draw and a scalar multiplication that
+      # the caller's `priv` immediately replaces.
+      key = if priv.nil?
+          ctx.generate_key_pair
+        else
 
-      unless priv.nil?
+          # Converts hex private keys to binary strings.
+          priv = Util.hex_to_bin priv if Util.hex? priv
 
-        # Converts hex private keys to binary strings.
-        priv = Util.hex_to_bin priv if Util.hex? priv
-
-        # Creates a keypair from existing private key data.
-        key = ctx.key_pair_from_private_key priv
-      end
+          # Creates a keypair from existing private key data.
+          ctx.key_pair_from_private_key priv
+        end
 
       # Sets the attributes.
       @private_key = key.private_key
@@ -70,7 +87,7 @@ module Eth
     # @param chain_id [Integer] the chain id the signature should be generated on.
     # @return [String] a hexa-decimal signature.
     def sign(blob, chain_id = nil)
-      context = Secp256k1::Context.new
+      context = Key.context
       compact, recovery_id = context.sign_recoverable(@private_key, blob).compact
       signature = compact.bytes
       v = Chain.to_v recovery_id, chain_id

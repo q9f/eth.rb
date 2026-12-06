@@ -47,6 +47,10 @@ describe Abi::Decoder do
 
     # uncovered edge case
     expect(Abi::Decoder.type(Abi::Type.new("hash", 32, [1]), "8cb9d52661513ac5490483c79ac715f5")).to eq ["8cb9d52661513ac5490483c79ac715f5"]
+
+    # an address word that is not 32 bytes keeps the original validation path
+    short_word = ("\x00" * 11) + ("\xcd" * 20)
+    expect { Abi::Decoder.type(t_address, short_word) }.to raise_error Address::CheckSumError
   end
 
   it "can decode primitive types" do
