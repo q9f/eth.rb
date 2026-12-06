@@ -54,6 +54,11 @@ describe Abi::Type do
     it "raises parse error for invalid types" do
       expect(Abi::Type.size_type).to eq Abi::Type.parse "uint256"
     end
+
+    it "returns the cache snapshot" do
+      parsed = Abi::Type.parse "bool"
+      expect(Abi::Type.parse_cache["bool"]).to equal(parsed)
+    end
   end
 
   describe ".==" do

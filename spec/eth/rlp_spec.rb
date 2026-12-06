@@ -77,5 +77,34 @@ describe Rlp do
         expect(encoded_again).to eq Util.hex_to_bin rlp
       end
     end
+
+    it "encodes custom sedes classes and objects of unknown type" do
+      custom = Class.new do
+        def self.serialize(obj)
+          Util.int_to_big_endian obj.value
+        end
+
+        def self.deserialize(_serial)
+          nil
+        end
+
+        attr_reader :value
+
+        def initialize(value)
+          @value = value
+        end
+      end
+      object = custom.new(1)
+      expect(Rlp.encode object).to eq "\x01"
+      expect(Rlp.encode [object]).to eq "\xc1\x01"
+    end
+
+    it "raises the same errors as the sedes pipeline for unsupported shapes" do
+      expect { Rlp.encode(nil) }.to raise_error TypeError, /Did not find sedes/
+      expect { Rlp.encode([nil]) }.to raise_error TypeError, /Did not find sedes/
+      expect { Rlp.encode([:a]) }.to raise_error TypeError, /Did not find sedes/
+      expect { Rlp.encode([Rlp::Data.new("ab")]) }.to raise_error TypeError, /Did not find sedes/
+      expect { Rlp.encode([-1]) }.to raise_error TypeError, /Did not find sedes/
+    end
   end
 end
