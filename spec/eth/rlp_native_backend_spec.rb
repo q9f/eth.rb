@@ -116,3 +116,37 @@ RSpec.describe "Rlp native backend" do
     expect(Rlp.encode([1, "x"])).to eq(Rlp::Encoder.perform([1, "x"]))
   end
 end
+
+RSpec.describe "Contract::Function native schema encoding" do
+  let(:function_data) do
+    {
+      "name" => "transfer",
+      "inputs" => [
+        { "name" => "to", "type" => "address" },
+        { "name" => "value", "type" => "uint256" },
+      ],
+      "outputs" => [],
+    }
+  end
+
+  around do |example|
+    if defined?(Eth::Native::Abi)
+      example.run
+    else
+      skip "eth-native is not installed"
+    end
+  end
+
+  it "encodes identically to the reference with a memoized compiled schema" do
+    fn = Eth::Contract::Function.new(function_data)
+    args = ["0xcd2a3d9f938e13cd947ec05abc7fe734df8dd826", 10 ** 18]
+    reference = fn.encode_call(*args)
+
+    native = fn.encode_call_native(*args)
+    expect(native).to eq(reference)
+
+    # the compiled schema is memoized across calls
+    expect(fn.encode_call_native(*args)).to eq(native)
+    expect(fn.instance_variable_get(:@native_schema)).not_to be_nil
+  end
+end
