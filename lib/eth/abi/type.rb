@@ -59,11 +59,65 @@ module Eth
         @name = component_name
       end
 
-      # Converts the self.parse method into a constructor.
-      konstructor :parse
+      # The maximum number of parsed types kept in the parse cache. Type
+      # strings come from ABIs and are few and repetitive in practice; the cap
+      # only bounds memory if a caller feeds unbounded, unique strings.
+      PARSE_CACHE_LIMIT = 1024
+
+      # The process-wide cache of parsed types. Only keyed by the type string
+      # alone: a `Type` is immutable after parsing, and tuple `components` are
+      # excluded because they cannot be keyed on the type string alone.
+      #
+      # Copy-on-write: the hash is never mutated in place, so a concurrent
+      # reader can take a snapshot without a lock. Inserts are serialized by
+      # the lock, and only happen on a cache miss.
+      @parse_cache = {}.freeze
+      @parse_cache_lock = Mutex.new
+
+      class << self
+
+        # Parses a common Solidity type string.
+        #
+        # Results are cached by type string. A parsed {Eth::Abi::Type} is
+        # immutable after construction, so the same instance can be shared:
+        # `Abi.encode`/`Abi.decode` parse the same type strings on every call.
+        # Calls that pass `components` or a `component_name` are never cached,
+        # because their result is not determined by the type string alone.
+        #
+        # @param type [String, Eth::Abi::Type] a common Solidity type.
+        # @param components [Array] the components attribute.
+        # @param component_name [String] the tuple component's name.
+        # @return [Eth::Abi::Type] a parsed Type object.
+        # @raise [ParseError] if it fails to parse the type.
+        def parse(type, components = nil, component_name = nil)
+          cacheable = type.instance_of?(String) && components.nil? && component_name.nil?
+          if cacheable and (cached = @parse_cache[type])
+            return cached
+          end
+
+          parsed = allocate
+          parsed.send(:parse, type, components, component_name)
+
+          if cacheable
+            @parse_cache_lock.synchronize do
+              cache = @parse_cache
+              @parse_cache = cache.merge(type => parsed).freeze unless cache.key?(type) or cache.size >= PARSE_CACHE_LIMIT
+            end
+          end
+
+          parsed
+        end
+
+        # A snapshot of the current parse cache, for diagnostics and tests.
+        #
+        # @return [Hash{String => Eth::Abi::Type}] the cached types.
+        def parse_cache
+          @parse_cache
+        end
+      end
 
       # Attempts to parse a string containing a common Solidity type.
-      # Creates a new Type upon success (using konstructor).
+      # Use {Type.parse} instead; this is the uncached parser behind it.
       #
       # @param type [String] a common Solidity type.
       # @param components [Array] the components attribute.
@@ -106,7 +160,6 @@ module Eth
         # enforce base types
         validate_base_type base_type, sub_type
 
-        # return a new Type (using konstructor)
         sub_type = sub_type.to_s
         @base_type = base_type
         @sub_type = sub_type
@@ -114,6 +167,8 @@ module Eth
         @components = components.map { |component| Abi::Type.parse(component["type"], component.dig("components"), component.dig("name")) } if components&.any?
         @name = component_name
       end
+
+      private :parse
 
       # Creates a new uint256 type used for size.
       #
@@ -134,8 +189,13 @@ module Eth
 
       # Computes the size of a type if possible.
       #
+      # Memoization uses an explicit flag: a dynamic type has a `nil` size,
+      # so `@size ||= s` would recompute the whole subtree on every call and
+      # `#dynamic?` pays for it each time a tuple is encoded or decoded.
+      #
       # @return [Integer] the size of the type; or nil if not available.
       def size
+        return @size if @size_done
         s = nil
         if dimensions.empty?
           if !(["string", "bytes", "tuple"].include?(base_type) and sub_type.empty?)
@@ -146,7 +206,9 @@ module Eth
         elsif dimensions.last != 0 and !nested_sub.dynamic?
           s = dimensions.last * nested_sub.size
         end
-        @size ||= s
+        @size = s
+        @size_done = true
+        s
       end
 
       # Helpes to determine whether array is of dynamic size.

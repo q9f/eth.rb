@@ -1,6 +1,23 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+* `Abi.decode` accepts pre-parsed `Abi::Type` instances, matching `Abi.encode`
+* `Abi::Type.parse` caches parsed types by type string (bounded, copy-on-write)
+
+### Changed
+* **Breaking:** `Util.hex?` now returns `true`/`false` instead of `MatchData`/`nil`
+* **Breaking:** `Util.prefixed?` now returns `true`/`false` instead of `MatchData`/`nil`
+* Perf: `Abi::Decoder` address branch builds lowercase hex directly (x35 in the benchmark)
+* Perf: `Address#checksummed` compares bytes instead of scanning 40 characters (x2.2)
+* Perf: `Util.zpad_int` and `serialize_int_to_big_endian` pack the bytes directly (x5.9 / x3.8)
+* Perf: `Abi::Type#size` memoizes dynamic (`nil`) sizes via an explicit flag (x21)
+* Perf: `Rlp::Encoder` encodes integers, strings, and arrays in a single pass (x4.9)
+* Perf: `Key`, `Key#sign`, and `Signature.recover` share one randomized secp256k1 context;
+  `Key.new(priv:)` no longer generates and discards a random key pair (x1.6)
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19

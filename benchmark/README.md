@@ -43,6 +43,10 @@ Each suite appends one JSON line per run to `benchmark/results/<suite>.jsonl`
   implementations, verified equal to the current one by a guard in the same
   file, and they exist to show the ceiling of a proposed change. A floor case
   that gets slower than the current case means the proposal is not worth it.
+- Cases labelled `uncached` bypass the library's cache (e.g.
+  `Type.parse ... (uncached parser)` calls the private parser directly) and
+  exist so a cache can be measured from both sides. Cases labelled `(cached)`
+  are the public path.
 - Cases labelled `UNSAFE` exist to document cost, not to be chased.
 
 ## Guards

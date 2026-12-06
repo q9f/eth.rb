@@ -133,8 +133,17 @@ module Eth
         case type.base_type
         when "address"
 
-          # decoded address with 0x-prefix
-          Address.new(Util.bin_to_hex data[12..-1]).to_s.downcase
+          # decoded address with 0x-prefix; the output is lower-case hex that
+          # does not depend on the EIP-55 checksum, so a correctly sized word
+          # is built directly instead of going through
+          # `Address.new(...).to_s`, which would cost two keccak rounds and two
+          # 40-character scans per address. Other lengths keep the original
+          # validation path so its error stays the same.
+          if data.size == 32
+            Util.prefix_hex(Util.bin_to_hex(data[12..-1]))
+          else
+            Address.new(Util.bin_to_hex data[12..-1]).to_s.downcase
+          end
         when "string", "bytes"
           if type.sub_type.empty?
             size = Util.deserialize_big_endian_to_int data[0, 32]

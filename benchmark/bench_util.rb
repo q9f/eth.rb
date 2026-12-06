@@ -51,10 +51,10 @@ REUSED_KECCAK.digest(KECCAK_INPUT)
 
 CASES = {
   "util.integer" => [
-    # P1-1: the current path is serialize_int_to_big_endian -> hex? regex ->
-    # Rlp::Sedes::BigEndianInt#serialize -> int_to_big_endian -> hex_to_bin
-    # (which runs hex? a second time). The floor case writes the word
-    # directly.
+    # P1-1 (implemented): the old path went serialize_int_to_big_endian ->
+    # hex? regex -> Rlp::Sedes::BigEndianInt#serialize -> int_to_big_endian ->
+    # hex_to_bin (hex? again). The current path packs the word directly; the
+    # floor case shows the minimum the same work can cost.
     { label: "Util.zpad_int small (current)", n: 100000,
       run: -> { Eth::Util.zpad_int(SMALL_INT) } },
     { label: "Util.zpad_int small (floor: pack+pad)", n: 300000,
@@ -71,8 +71,11 @@ CASES = {
       run: -> { Eth::Util.big_endian_to_int(BIN32) } },
   ],
   "util.hex" => [
-    # P1-2: `hex?` allocates a MatchData and `remove_hex_prefix` re-runs
-    # `prefixed?`. Both are on the hot path of every codec entry point.
+    # P1-2 (implemented): `hex?` used to allocate a MatchData after
+    # `remove_hex_prefix` had already run `prefixed?`. It is now a single
+    # `match?` with the optional prefix folded in, and `prefixed?` is
+    # `start_with?`. Both are on the hot path of every codec entry point; the
+    # floor cases are the bare regex / prefix test for comparison.
     { label: "Util.hex? binary 32B (current)", n: 200000,
       run: -> { Eth::Util.hex?(BIN32) } },
     { label: "Util.hex? binary 32B (floor: match?)", n: 500000,
@@ -110,8 +113,10 @@ CASES = {
       run: -> { REUSED_KECCAK.digest(KECCAK_INPUT) } },
   ],
   "address" => [
-    # P0-2: `checksummed` rebuilds `unprefixed.chars.zip(checksum.chars)` and
-    # runs `check.match(/[0-7]/)` per character, 40 times per address.
+    # P0-2 (implemented): `checksummed` used to rebuild
+    # `unprefixed.chars.zip(checksum.chars)` and run a regex per character,
+    # 40 times per address. It now compares bytes in one loop; the floor case
+    # is the same algorithm written without the Address wrapper.
     { label: "Address#to_s (current)", n: 5000,
       run: -> { ADDR_OBJ.to_s } },
     { label: "Address#to_s (floor: getbyte loop)", n: 12000,

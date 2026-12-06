@@ -3,13 +3,16 @@
 
 # Micro-benchmarks for the ABI codec: encode, decode, and type parsing.
 #
-# Covers the hotspots measured in docs/PERFORMANCE.md:
+# Covers the hotspots from docs/PERFORMANCE.md, all of which are implemented
+# as of that document's "implemented" status:
 # - P0-1 `Abi::Decoder` address branch (double keccak per decoded address)
-# - P0-2 `Abi::Type.parse` re-parsing the same type strings on every call
+# - P0-3 `Abi::Type.parse` re-parsing the same type strings on every call
 # - P1-3 `Abi::Type#size` memoization failing for dynamic types
 #
-# Every case that claims a speedup in the plan has a matching case here, so
-# a claim can be re-measured rather than taken on trust.
+# Because P0-3 is implemented, `Type.parse` cases now measure the cache hit.
+# The uncached parser is kept reachable through `Type.allocate.send(:parse, …)`
+# and is measured as a separate case, so both sides of the cache remain
+# visible instead of the change silently turning one case into the other.
 #
 # Rule: nothing is constructed inside a `run` lambda except the operation
 # under test. All fixture strings are built once below.
@@ -100,9 +103,10 @@ CASES = {
       run: -> { Eth::Abi.decode([STATIC_TUPLE_TYPE], STATIC_TUPLE_PAYLOAD) } },
   ],
   "abi.decoder branch" => [
-    # P0-1: one decoded address currently costs two keccak rounds plus two
-    # 40-character regex scans. The floor case shows the cost when checksum
-    # validation is skipped entirely.
+    # P0-1: the address branch used to cost two keccak rounds plus two
+    # 40-character regex scans per address; now it builds the hex directly,
+    # so this case and its floor case below should be about equal. The floor
+    # is kept as the equivalence reference for the direct construction.
     { label: "Decoder.type address (current)", n: 4000,
       run: -> { Eth::Abi::Decoder.type(ADDRESS_TYPE, ADDRESS_WORD) } },
     { label: "Decoder.type address (floor: prefix_hex+bin_to_hex)", n: 100000,
@@ -113,17 +117,25 @@ CASES = {
       run: -> { Eth::Abi::Decoder.type(STRING_TYPE, STRING_TAIL) } },
   ],
   "abi.type parse" => [
-    # P0-2: parse cost per type string, plus the cache-hit floor.
-    { label: "Type.parse uint256", n: 40000,
+    # P0-3: `Type.parse` is cached by type string. The plain cases below
+    # therefore measure the cache hit. The `uncached` cases call the private
+    # parser directly on a bare object, which is what a cache miss (or the
+    # pre-P0-3 code) pays; on a tuple the nested components still go through
+    # the cache, so that one isolates the outer parse only.
+    { label: "Type.parse uint256 (cached)", n: 40000,
       run: -> { Eth::Abi::Type.parse("uint256") } },
-    { label: "Type.parse address", n: 40000,
+    { label: "Type.parse address (cached)", n: 40000,
       run: -> { Eth::Abi::Type.parse("address") } },
-    { label: "Type.parse string", n: 40000,
+    { label: "Type.parse string (cached)", n: 40000,
       run: -> { Eth::Abi::Type.parse("string") } },
-    { label: "Type.parse uint256[3]", n: 25000,
+    { label: "Type.parse uint256[3] (cached)", n: 25000,
       run: -> { Eth::Abi::Type.parse("uint256[3]") } },
-    { label: "Type.parse inline tuple", n: 5000,
+    { label: "Type.parse inline tuple (cached)", n: 5000,
       run: -> { Eth::Abi::Type.parse("(uint256,address,bytes32[])") } },
+    { label: "Type.parse uint256 (uncached parser)", n: 40000,
+      run: -> { Eth::Abi::Type.allocate.send(:parse, "uint256") } },
+    { label: "Type.parse inline tuple (uncached parser)", n: 5000,
+      run: -> { Eth::Abi::Type.allocate.send(:parse, "(uint256,address,bytes32[])") } },
     { label: "Type.parse cache-hit floor (hash lookup)", n: 300000,
       run: -> { PARSED_CACHE["uint256"] } },
   ],

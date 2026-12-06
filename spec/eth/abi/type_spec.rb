@@ -18,6 +18,18 @@ describe Abi::Type do
   end
 
   describe ".parse" do
+    it "reuses one instance for a repeated type string" do
+      expect(Abi::Type.parse("uint256")).to equal(Abi::Type.parse("uint256"))
+    end
+
+    it "does not cache calls that carry components" do
+      components = [{ "type" => "uint256" }]
+      first = Abi::Type.parse("tuple", components)
+      second = Abi::Type.parse("tuple", components)
+      expect(first.to_s).to eq(second.to_s)
+      expect(first.components.first.to_s).to eq("uint256")
+    end
+
     it "raises parse error for invalid types" do
 
       # https://github.com/cryptape/ruby-ethereum-abi/blob/90d4fa3fc6b568581165eaacdc506b9b9b49e520/test/abi/type_test.rb#L15

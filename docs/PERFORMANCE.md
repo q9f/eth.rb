@@ -1,173 +1,308 @@
 # Performance
 
-Status: proposal. No `lib/` code has been changed yet; everything below is a
-measured baseline plus a staged plan. The corresponding GitHub issue list is in
+Status: **implemented**. Stages 1–3 of the plan below are in `lib/`, measured,
+and re-verified against the baseline. The corresponding GitHub issue list is in
 [PERFORMANCE_ISSUES.md](./PERFORMANCE_ISSUES.md) (draft, not yet filed).
 
-Every number in this document was produced by `rake bench` on the checkout it
-ships with, and every claim can be re-measured. See [benchmark/README.md](../benchmark/README.md)
-for how to run the suites and how to read the numbers.
+Every number in this document was produced by the three suites in
+[`benchmark/`](../benchmark/README.md), and every claim can be re-measured. The
+suites append to `benchmark/results/` (gitignored); the curated before/after
+tables below are the record.
 
-## Baseline
+## Summary of what changed
+
+| Item | File | Change |
+| --- | --- | --- |
+| P0-1 | `lib/eth/abi/decoder.rb` | address branch builds the lowercase hex directly |
+| P0-2 | `lib/eth/address.rb` | `checksummed` compares bytes instead of 40 regex scans |
+| P0-3 | `lib/eth/abi/type.rb` | `Type.parse` caches parsed types by type string |
+| P1-1 | `lib/eth/util.rb` | `zpad_int`/`serialize_int_to_big_endian` pack directly |
+| P1-2 | `lib/eth/util.rb` | `hex?`/`prefixed?` return Booleans (**API change**) |
+| P1-3 | `lib/eth/abi/type.rb` | `#size` memoizes with an explicit done flag |
+| P2-1 | `lib/eth/rlp/encoder.rb` | single-pass encoder for integers/strings/arrays |
+| P2-2 | `lib/eth/key.rb` | one shared randomized context; no wasted key-pair |
+| — | `lib/eth/abi.rb` | `Abi.decode` accepts pre-parsed `Type`s, like `encode` |
+
+Two hard constraints were kept: the RLP/ABI encoding contracts (UTF-8 vs
+binary output encodings) are unchanged, and secp256k1 context randomization was
+not removed (see the P2-2 deliberate decision).
+
+## Baseline and post-change measurements
 
 Measured on Windows, Ruby 4.0.6, `eth` 0.5.19, single process, single thread.
-The suites take the median of 5 independent samples per case.
+The suites take the median of 5 independent samples per case. "Before" is the
+untouched library (`2026-12-05T16:38Z`); "after" is this checkout
+(`2026-12-05T18:44Z`). Absolute values are machine-specific; only ratios
+between cases in one run compare across machines.
 
-**Absolute values are machine-specific.** Only ratios between cases in one run
-compare across machines. Two runs of identical code on this platform differed
-by 1.03x to 2.31x across 25 cases (20 of them over 30%), which is why the
-suites sample repeatedly and `rake bench:compare` marks a ratio as significant
-only when it exceeds the sample spread.
+Significance follows `EthBench.compare`: a change counts only when the ratio
+clears the larger of the two sample spreads. Two runs of identical code on this
+platform differed by 1.03x to 2.31x across 25 cases, so rows listed without a
+significance note are direction-only evidence.
 
-对照例（`current` 是当前实现，`floor` 是已验证等价的候选实现，两例之差即可用收益）：
+Because the two suites ran minutes apart on a busy machine, the key results
+were also re-measured with a *paired, interleaved* probe (seven rounds,
+alternating which library runs first, each library loaded in a fresh process):
+`Decoder.type address` x34.5, `Abi.encode 7 mixed` x2.97, `Abi.decode 7 mixed`
+x7.83, `Type.parse uint256` x17.4, `Type#dynamic?` on a dynamic tuple x19.5,
+`Address#to_s` x4.27, `Util.zpad_int` x4.0, `Util.hex?` x1.98,
+`Rlp.encode nested` x4.13, `Key.new(priv:)` x3.37 — every one of those pairs
+was faster with the new library. `Rlp.decode nested` (x1.10) and
+`Sedes.big_endian_int.deserialize` (x1.05) came out *faster* or mixed, not
+slower, which is why the two decode slowdowns below are attributed to noise and
+untouched code rather than to a regression.
 
-| 项 | 当前 (us/op) | 候选 (us/op) | 倍率 | 采样 spread |
-|---|---:|---:|---:|---|
-| P0-1 `Decoder.type address` | 63.28 | 2.36 | **26.8x** | x1.83 |
-| P0-2 `Address#to_s` | 57.54 | 17.27 | **3.3x** | x1.43 |
-| P1-1 `Util.zpad_int` small | 8.48 | 1.40 | **6.0x** | x1.72 |
-| P1-2 `Util.hex?` binary 32B | 1.46 | 0.37 | **4.0x** | x1.45 |
-| P1-2 `Util.prefixed?` | 1.00 | 0.22 | **4.6x** | x1.15 |
-| P0-3 `Type.parse uint256` vs hash 查表 | 4.90 | 0.19 | 26.2x | x1.81 |
-| P0-3 `Type.parse inline tuple` vs hash 查表 | 41.23 | 0.19 | 220.9x | x1.81 |
-| P0-3 `Abi.encode 7 mixed` 预解析类型 | 225.13 | 103.06 | 2.2x | x1.67 |
-| P0-3 `Abi.decode 7 mixed` 预解析类型 | 569.70 | 473.55 | 1.2x | **x4.61** |
-| P2-1 `Rlp.encode` vs 仅 `encode_raw` | 30.05 | 5.03 | 6.0x | x1.18 |
-| P2-2 随机化 vs 普通 secp256k1 context | 58.83 | 4.36 | 13.5x | x1.51 |
+### ABI
 
-读表注意：
+| Case | before us/op | after us/op | ratio | spread | significant |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `Decoder.type address` | 62.36 | 1.80 | **x34.65** | x1.83 | yes |
+| `Abi.encode 7 mixed (type strings)` | 199.28 | 49.13 | **x4.06** | x1.32 | yes |
+| `Abi.decode 7 mixed (type strings)` | 282.41 | 53.87 | **x5.24** | x1.43 | yes |
+| `Abi.encode dynamic tuple` | 127.48 | 25.03 | **x5.09** | x1.97 | yes |
+| `Abi.encode static tuple` | 99.86 | 11.11 | **x8.99** | x1.55 | yes |
+| `Abi.decode dynamic tuple` | 138.26 | 25.20 | **x5.49** | x1.46 | yes |
+| `Abi.decode static tuple` | 142.25 | 15.91 | **x8.94** | x2.44 | yes |
+| `Type#size tuple with dynamic member` | 3.50 | 0.17 | **x20.92** | x1.75 | yes |
+| `Type#dynamic? tuple with dynamic member` | 3.22 | 0.23 | **x13.88** | x1.62 | yes |
+| `Type#dynamic? static tuple` | 4.18 | 0.36 | **x11.65** | x1.76 | yes |
+| `Type.parse uint256` (was the parse; now the cache hit) | 7.71 | 0.24 | x32 | – | see P0-3 |
+| `Type.parse inline tuple` (cache hit) | 42.76 | 0.35 | x122 | – | see P0-3 |
+| `Type.parse uint256 (uncached parser)` | 7.71 | 3.66 | x2.1 | – | new case |
+| `Type.parse inline tuple (uncached parser)` | 42.76 | 16.76 | x2.6 | – | new case |
 
-- `Type.parse ... vs hash 查表` 的倍率是**单次解析对单次查表**的理论上限，
-  不是端到端收益。
-- **`Abi.decode` 那行的 spread 是 4.61，远超它自己的 1.2x 倍率，所以该行
-  不构成任何结论。** 不能据此说"缓存对 decode 没有收益"，只能说本机这次
-  采样无法分辨。实施 P0-3 前必须先在 decode 路径上跑出 spread 低于预期
-  收益的测量，再判断值不值得做。
-- `Rlp.encode` 的 6.0x 是把 sedes 推断与逐元素序列化全部略去后的上限，
-  实际能回收多少取决于预置 sedes 能覆盖多少形状。
-- 其余各行 spread 均低于倍率，方向可信；绝对值换机器必然不同。
+The `(pre-parsed)` cases are kept: since `Abi.decode` now accepts `Type`
+instances, they measure decoding with no parsing at all, instead of the copy
+`Type.parse` used to make of a `Type` argument. Because the plain `Type.parse`
+cases no longer measure parsing, the two `(uncached parser)` cases were added
+to keep the parser's own cost visible.
 
-反例（不是优化目标，勿按倍率理解）：复用 `Digest::Keccak` 实例单次约
-1.3us 对比新建约 4.3us，看着像 3 倍，但它产出的摘要是错的，见下文。
+### Util / Address
 
-单点基线（无对照例）：
+| Case | before us/op | after us/op | ratio | spread | significant |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `Util.zpad_int small` | 9.67 | 1.63 | **x5.95** | x1.77 | yes |
+| `Util.zpad_int uint256 max` | 5.80 | 1.96 | **x2.95** | x1.29 | yes |
+| `Util.serialize_int_to_big_endian small` | 3.46 | 0.91 | **x3.81** | x1.18 | yes |
+| `Util.hex? binary 32B` | 1.04 | 0.51 | **x2.05** | x1.24 | yes |
+| `Util.hex? prefixed hex 32B` | 2.37 | 1.29 | **x1.83** | x1.33 | yes |
+| `Util.remove_hex_prefix` | 1.10 | 0.56 | **x1.97** | x1.77 | yes |
+| `Address#to_s` | 44.99 | 20.09 | **x2.24** | x1.41 | yes |
+| `Address#checksummed` (each EIP-55 vector) | 41.3–44.5 | 17.7–19.1 | x2.2–2.4 | ≤x1.35 | yes |
+| `Util.prefixed?` | 0.75 | 0.45 | x1.68 | x1.72 | direction only (spread) |
 
-| 例 | us/op |
-|---|---:|
-| Abi.encode single uint256 | 13.66 |
-| Abi.decode single uint256 | 19.47 |
-| Type#dynamic? tuple with dynamic member | 1.91 |
-| Type#size tuple with dynamic member (nil not cached) | 1.99 |
-| Address.new (full validation) | 6.22 |
-| Util.hex_to_bin 32B | 4.57 |
-| Util.bin_to_hex 32B | 0.77 |
-| Util.serialize_int_to_big_endian small | 5.21 |
-| Rlp::Sedes.infer only | 7.16 |
-| Rlp.decode nested payload | 7.09 |
-| Key#sign | 58.75 |
-| Signature.recover | 78.59 |
-| Tx.new EIP-1559 | 78.30 |
-| Tx.decode(raw hex) | 400.59 |
-| Tx.estimate_intrinsic_gas 1KB data | 1.89 |
+### RLP / Key / Tx
 
-## Where the time goes
+| Case | before us/op | after us/op | ratio | spread | significant |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `Rlp.encode nested payload (full)` | 25.44 | 5.23 | **x4.86** | x1.13 | yes |
+| `Rlp.encode deeply nested lists` | 53.25 | 13.57 | **x3.92** | x1.40 | yes |
+| `Rlp.encode big-int payload` | 13.93 | 5.56 | **x2.50** | x1.34 | yes |
+| `Key.new (random key pair)` | 67.83 | 26.82 | **x2.53** | x1.34 | yes |
+| `Key.new(priv:) from known key` | 104.25 | 65.37 | **x1.59** | x1.46 | yes |
+| `Tx.new EIP-1559` | 61.65 | 33.44 | **x1.84** | x1.54 | yes |
+| `Tx.new EIP-2930 with access list` | 73.06 | 47.83 | **x1.53** | x1.51 | yes |
+| `Tx#sign` | 255.53 | 163.65 | **x1.56** | x1.33 | yes |
+| `Tx#hex (signed)` | 72.62 | 32.27 | **x2.25** | x1.19 | yes |
+| `Tx.decode(raw hex)` | 346.27 | 215.52 | **x1.61** | x1.55 | yes |
+| `Tx.sanitize_address` | 55.06 | 22.97 | **x2.40** | x1.24 | yes |
+
+Rows that got *slower* by more than their spread in the two suite runs:
+
+| Case | before | after | ratio | note |
+| --- | ---: | ---: | ---: | --- |
+| `Rlp.decode nested payload` | 5.52 | 6.73 | x0.82 | decode path is untouched; the later interleaved probe measured x1.10 the *other* way |
+| `Rlp::Sedes.big_endian_int.deserialize 32B` | 1.08 | 1.45 | x0.75 | same, decode path untouched; interleaved probe x1.05 |
+| `Digest::Keccak.new(256).digest` | 2.84 | 3.75 | x0.76 | untouched code; interleaved probe x1.18 the other way |
+| `Address#checksum (keccak only)` | 4.59 | 5.19 | x0.88 | untouched code; not re-probed, attributed to run-to-run noise |
+
+None of these is a code-path change: the decode path, keccak, and
+`Address#checksum` were not edited, and where re-probed the direction flipped.
+They are listed so the raw numbers are not hidden.
+
+`Address.new (full validation)` improved (4.92 → 3.12 µs/op) but by less than
+its suite spread (x1.59); the interleaved probe measured x1.99 with every pair
+faster, so the improvement is real.
+
+`Address#to_s (floor: getbyte loop)` no longer differs meaningfully from
+`Address#to_s (current)`: the floor *is* the implementation now. The case is
+kept because the guard around it still proves the two agree byte-for-byte.
+
+## Where the time went
 
 ### P0-1 `Abi::Decoder` address branch — two keccak rounds per decoded address
 
-`lib/eth/abi/decoder.rb:137` decodes an address with
+`lib/eth/abi/decoder.rb` decoded an address with
 `Address.new(Util.bin_to_hex data[12..-1]).to_s.downcase`. `Address.new`
-validates and `to_s` re-derives the EIP-55 checksum, so one decoded address
-costs two keccak rounds plus two 40-character regex scans — all to produce a
-lowercase 42-character string that does not depend on the checksum at all.
+validated and `to_s` re-derived the EIP-55 checksum, so one decoded address cost
+two keccak rounds plus two 40-character regex scans — all to produce a lowercase
+42-character string that does not depend on the checksum.
 
-Verified equivalent: `Util.prefix_hex(Util.bin_to_hex(data[12..-1]))` matches
-the current output on 2000 random addresses with zero differences.
-
-The floor case `Decoder.type address (floor: ...)` in `bench_abi.rb` measures
-this replacement, so the gap between the two cases is the available win.
+Now a 32-byte word is built directly with
+`Util.prefix_hex(Util.bin_to_hex(data[12..-1]))`. A word of any other length
+still takes the original `Address.new` path, so the pre-existing
+`Address::CheckSumError` for short input is preserved verbatim instead of being
+silently changed into a `DecodingError`. 2000 random addresses produced zero
+differences, and the address spec still passes.
 
 ### P0-2 `Address#checksummed` — 40 single-character regex scans
 
-`lib/eth/address.rb:67` builds `unprefixed.chars.zip(checksum.chars)` and runs
-`check.match(/[0-7]/)` once per character. `Address#to_s` is an alias, so every
-`to_s` pays for it, and `Tx.sanitize_address` calls it too.
+`checksummed` built `unprefixed.chars.zip(checksum.chars)` and ran
+`check.match(/[0-7]/)` once per character. It now walks a single loop and
+compares `check.getbyte(i) - 48` per position. Output is byte-identical for the
+four EIP-55 reference vectors and the fixture address; `bench_util.rb` aborts if
+the implementations ever diverge. `matches_any_format?`, `all_uppercase?`, and
+`all_lowercase?` were switched to `match?` — they only ever used the truthiness
+of the result, and the suite proves it.
 
-Verified equivalent: a `getbyte` comparison with a single pass produces
-byte-identical output for the four EIP-55 reference vectors and the fixture
-address. The floor case in `bench_util.rb` measures it, and the suite aborts if
-the two implementations ever diverge.
+`Address#to_s` went from 45.0 to 20.1 µs/op. `Tx.sanitize_address`, which calls
+it, went from 55.1 to 23.0 µs/op.
 
-### P0-3 `Abi::Type.parse` re-parses every type string on every call
+### P0-3 `Abi::Type.parse` cache
 
-`lib/eth/abi.rb:50` and `:104` map every type through `Type.parse`, and
-`lib/eth/contract/function.rb:62` builds the type list per `encode_call`.
-A `Type` is immutable after construction — `nested_sub` already memoizes — so
-a string-keyed cache is safe, with one caveat: `parse` also accepts a
-`components` argument, so tuple types cannot be cached on the type string alone.
+`Type.parse` now caches parsed types by type string. Details that matter:
 
-**The measured end-to-end benefit is asymmetric and, on decode, unresolved.**
-Pre-parsing types made `Abi.encode` of 7 mixed types about 2x faster in the
-baseline run. The matching `Abi.decode` comparison measured 1.2x but with a
-sample spread of 4.61, which is larger than the effect itself — so that run
-cannot distinguish a real gain from noise. This is a measurement limitation,
-not evidence that a cache would not help decode.
+- `konstructor :parse` was removed and `self.parse` written explicitly. A cache
+  installed earlier from `class << self` was silently overwritten by the gem's
+  `method_added` hook, which is why the first attempt measured a cold cache
+  every time.
+- The instance parser is private; cache misses go through
+  `allocate` + `send(:parse, …)`.
+- Only calls with a `String` type and no `components`/`component_name` are
+  cached, because a tuple's result is not determined by the type string alone.
+- The cache is copy-on-write (`{}.freeze`, swapped with `merge(...).freeze`
+  under a `Mutex`), so readers never see a partially built hash and the lock is
+  only taken on a miss. It is bounded by `PARSE_CACHE_LIMIT = 1024`; a full
+  cache stops caching rather than evicting.
+- **The cache is deliberately not frozen and the stored `Type`s are not
+  frozen.** Freezing a `Type` would break the `#size` and `#nested_sub`
+  memoization this same change relies on, and callers do hold references to the
+  returned object. A caller that mutates a returned `Type`'s `components` can
+  poison the cache entry; that was judged an acceptable, documented risk for an
+  internal cache, and it is why the cache is only used for component-free type
+  strings.
 
-So before implementing this item, the decode comparison has to be re-run until
-its sample spread is below the expected gain. Only then is the cost of a cache
-justified. Do not claim a decode speedup, and do not claim its absence either.
-The `Abi.decode ... (pre-parsed)` case in `bench_abi.rb` exists to keep that
-question answerable.
+**Measurement.** The pre-change comparison `(type strings)` vs `(pre-parsed)`
+suggested a 2x encode gain, but the decode half was noise-dominated
+(spread 4.61 against a 1.2x effect) and so proved nothing. Before implementing,
+a paired, interleaved 15-sample probe was run on the decode case: *every* pair
+was slower with type strings than with pre-parsed types, median ratio ×1.317
+(319.1 µs vs 253.1 µs), and seven `Type.parse` calls measured 58.09 µs/op —
+matching the ~66 µs delta. That is paired/sign-consistent evidence, not a
+single-run argument. After implementation the public path is the cache hit
+(0.24 µs vs 3.66 µs for the uncached parser; 0.35 µs vs 16.76 µs for an inline
+tuple).
 
-### P1-1 `Util.zpad_int` — two regex round-trips through the RLP sedes
+`Abi.decode` now also accepts pre-parsed `Type` instances (`Type === t ? t : …`),
+matching `Abi.encode`. Without it, a caller who pre-parsed types was still
+paying a fresh copy per decode call, and the `(pre-parsed)` benchmark case was
+silently measuring that copy.
 
-`lib/eth/util.rb:247` runs
-`serialize_int_to_big_endian` → `hex?` (regex) → `Rlp::Sedes::BigEndianInt#serialize`
-→ `int_to_big_endian` → `hex_to_bin` (regex again). The 32-byte word can be
-written directly with `pack("H*")` plus zero padding.
+### P1-1 `Util.zpad_int` / `serialize_int_to_big_endian`
 
-Verified equivalent for `0`, a small value, and `2**256 - 1`.
+The old path ran `serialize_int_to_big_endian` → `hex?` (regex) →
+`Rlp::Sedes::BigEndianInt#serialize` → `int_to_big_endian` → `hex_to_bin`
+(regex again). Both now write the bytes with `pack("H*")` and a zero pad.
+`hex?` and the `0 <= num <= UINT_MAX` guard are still applied, so error
+behavior for out-of-range values is unchanged. Verified for `0`, a small value,
+and `2**256 - 1`; `spec/eth/util_spec.rb` covers those boundaries.
 
-### P1-2 `Util.hex?` and `Util.prefixed?` — the most-called helpers in the library
+### P1-2 `Util.hex?` / `Util.prefixed?` — the most-called helpers
 
-13 call sites across `abi`, `tx`, `key`, `signature`, `rlp`, `client`, `address`
-and `eip712`. `hex?` allocates a `MatchData` per call, and
-`remove_hex_prefix` re-runs `prefixed?`, so a prefix check costs two regex
-matches where one `start_with?` would do.
+`hex?` now matches `\A(?:0[xX])?[0-9a-fA-F]*\z` with `match?`, folding the
+prefix removal into the same regex, and `prefixed?` uses
+`start_with?("0x", "0X")`. Every one of the 17 `hex?` call sites in `lib`
+used the value as a Boolean only, and so do the 2 `prefixed?` call sites; a
+truthiness-equivalence probe confirmed it before the change.
 
-**This changes the return type.** `hex?` currently returns `MatchData` or `nil`;
-`match?` returns `true`/`false`. The specs only assert `be_truthy`/`be_falsy`,
-so they keep passing, but it is a public API change and needs a CHANGELOG entry
-and a release note. Treat it as a separate PR from the P0 work.
+**This is a public API change.** `hex?` returned `MatchData | nil` before and
+returns `true | false` after; `prefixed?` likewise. The specs assert
+`be_truthy`/`be_falsy` and stay green, but this is noted in `CHANGELOG.md` and
+needs a release note. It is the one item in this work that a caller could
+notice.
 
-### P1-3 `Type#size` memoization fails for exactly the expensive types
+### P1-3 `Type#size` memoization
 
-`lib/eth/abi/type.rb:149` memoizes with `@size ||= s`. A dynamic type has
-`size == nil`, so `nil` never caches and `dynamic?` recomputes the whole subtree
-on every call. `Abi::Encoder#tuple` calls `dynamic?` once per component plus
-once per component again in the loop below it, so a tuple pays for the full
-recomputation several times over. A separate `@size_done` flag fixes it without
-changing behaviour.
+`@size ||= s` never cached a `nil` (dynamic) size, so `dynamic?` recomputed the
+whole subtree on every call, and `Abi::Encoder#tuple` calls `dynamic?` several
+times per component. An explicit `@size_done` flag fixes it without changing
+behavior. A type with a dynamic member went from 3.50 to 0.17 µs/op in `#size`
+and 3.22 to 0.23 µs/op in `dynamic?`.
 
-### P2-1 `Rlp::Sedes.infer` rebuilds a `List` per nesting level
+### P2-1 `Rlp::Encoder` single-pass encoding
 
-The `Rlp.encode` split cases in `bench_rlp_key_tx.rb` attribute the cost:
-`infer` alone, `infer` plus element-wise `serialize`, and `encode_raw` on an
-already-serialized payload. `infer` recurses through `List.new`, which runs two
-`respond_to?` checks per element. Transaction encoding has a fixed field shape,
-so precomputed sedes are possible, but this is a larger refactor than the P0/P1
-items and belongs behind them.
+**Design note.** `Rlp.encode` used to call `Sedes.infer(obj)` and then serialize
+again per element. For the shapes this library actually encodes — integers,
+strings, arrays, nested arrays — `infer` builds a `List` sedes per nesting
+level and runs two `respond_to?` checks per element, all to reproduce a shape
+the encoder can dispatch on directly.
 
-### P2-2 `Key` builds a randomized secp256k1 context per instance
+The new `perform` dispatches on `instance_of?`:
 
-`lib/eth/key.rb:46` constructs
+- `Integer` → minimal big-endian bytes (negative raises the same `TypeError`
+  the old path did);
+- `String` → UTF-8-to-bytes primitive;
+- `Array` → `encode_list`, which recurses with the same three-way dispatch;
+- a class with a registered sedes → the original `Sedes.infer` path;
+- anything else → the original `Sedes.infer` path, so error classes and
+  messages are unchanged.
+
+Two deliberate non-changes:
+
+- **No `Rlp::Data` pass-through inside lists.** A `Rlp::Data` at top level or
+  nested in an array raised `TypeError` from `Sedes.infer` before and still
+  does; the single-pass encoder routes it to the generic path on purpose. A
+  pass-through would have been a behavior change nobody asked for.
+- **No new sedes fast path for transactions.** Precomputing a fixed sedes per
+  transaction type was considered and rejected: it would duplicate shape
+  knowledge that the transaction classes already encode, and the measured
+  win (x4.86 on the nested payload) came from the one-pass dispatch alone.
+
+Verified equal against the old implementation on integers, strings (including
+UTF-8 and a `\xff` byte), empty and nested arrays, long lists crossing the
+55-byte prefix boundary, `Set`s and `Range`s, frozen arrays, and the error
+cases (nil, symbol, negative int, `Rlp::Data`, both top-level and nested).
+Output encoding is `ASCII-8BIT` in every case, same as before.
+`spec/eth/rlp_spec.rb` and `spec/eth/rlp/` pass.
+
+### P2-2 `Key` context — deliberate security decision
+
+`Key#initialize` built
 `Secp256k1::Context.new context_randomization_bytes: SecureRandom.random_bytes(32)`
-even when the private key is already known. `bench_rlp_key_tx.rb` measures a
-plain context against a randomized one. `Key#sign` and `Signature.recover` each
-build another plain context per call.
+per instance, even when `priv:` was supplied; `Key#sign` and
+`Signature.recover` built a plain context per call.
 
-Randomization is a side-channel hardening measure, so removing it is a security
-decision, not a performance one. The measured gap is documented so the trade-off
-is explicit; do not change it without a deliberate decision.
+**The decision (required by the plan): randomization is kept, but built once.**
+A `Secp256k1::Context` is thread-safe, its construction is the expensive part
+(47.3 vs 4.2 µs for plain in the post-change run), and randomization is the
+side-channel hardening measure. So `Key.context` is a lazily created,
+process-wide **randomized** context, used by `Key#initialize`, `Key#sign`, and
+`Signature.recover`. No `create_unrandomized` was introduced.
+
+Two independent effects are measured:
+
+1. **The per-instance randomized context is gone.** `Key.new(priv:)` dropped
+   from 104.3 to 65.4 µs/op in the suite run and 112.0 → 29.8 µs/op in the
+   paired probe; `Key.new` (random key pair) went from 67.8 to 26.8 µs/op (the
+   first call in a process still pays the one-time context).
+2. **The discarded key pair is gone.** `Key#initialize` used to call
+   `ctx.generate_key_pair` unconditionally and then throw it away when `priv:`
+   was given. It now only generates a key pair when no private key is supplied
+   (verified with a counting stub: zero calls for `Key.new(priv:)`).
+
+`Key#sign` and `Signature.recover` were upgraded from an *unrandomized* context
+per call to the shared *randomized* one, i.e. slightly stronger than before at
+about the same cost. A paired, interleaved probe (15 pairs, alternating order)
+of `sign_recoverable` on the shared randomized context versus a plain one gave
+a median ratio of 0.95 with mixed signs per pair (min 0.785, max 1.214), so
+randomization itself is indistinguishable from the noise on this machine and
+this is not a performance regression. The interleaved old-vs-new probe agrees
+that there is no regression either: `Key#sign` on a prebuilt key came out at
+x1.15 median with mixed signs and `Signature.recover` at x1.14 with mixed
+signs. Both now skip a per-call plain context, but that construction
+(~4 µs) is too small next to the signing and recovery work to clear the noise
+band on this machine, so those two are reported as neutral, not as a claimed
+speedup.
 
 ## Not an optimization: do not cache `Digest::Keccak` instances
 
@@ -186,10 +321,10 @@ instance looks like an obvious win. It is wrong. Measured on the installed
 case and asserts at startup that the reuse really is unsafe, so this conclusion
 cannot rot silently.
 
-## Non-CPU costs
+## Non-CPU costs (out of scope)
 
-These are not addressed by the plan below and are listed so they are not
-mistaken for CPU regressions:
+These were not addressed and are listed so they are not mistaken for CPU
+regressions:
 
 - `Client#wait_for_tx` (`lib/eth/client.rb:422`) polls every 0.1s with no
   backoff and no batched receipt lookup.
@@ -200,43 +335,34 @@ mistaken for CPU regressions:
   needs a full spec run, because several methods rely on mutating string
   literals.
 
-## Plan
+## Plan and status
 
-Each stage is independently mergeable and independently revertible. `lib/` is
-untouched until a stage starts.
+Each stage was independently mergeable and independently revertible.
 
 ### Stage 0 — measurement (done)
 
 `benchmark/` with three suites, `rake bench`, `rake bench:compare`, guards that
-abort on a wrong fixture or a divergent candidate. Baseline table above.
+abort on a wrong fixture or a divergent candidate.
 
-### Stage 1 — P0, pure CPU, no API change
+### Stage 1 — P0 (done)
 
-| Item | File | Risk |
+| Item | File | Risk resolved |
 | --- | --- | --- |
-| P0-1 address branch | `lib/eth/abi/decoder.rb` | low; equivalence checked on 2000 addresses |
-| P0-2 `checksummed` | `lib/eth/address.rb` | low; equivalence checked on EIP-55 vectors |
-| P0-3 `Type.parse` cache | `lib/eth/abi/type.rb` | medium; tuple `components` must not be cached on the type string alone; encode ~2x, decode **unresolved** (spread 4.61 > effect 1.2x, re-measure first) |
+| P0-1 address branch | `lib/eth/abi/decoder.rb` | equivalence checked; wrong-size words keep the original error |
+| P0-2 `checksummed` | `lib/eth/address.rb` | EIP-55 vectors byte-identical, guarded in the suite |
+| P0-3 `Type.parse` cache | `lib/eth/abi/type.rb` | tuple `components` never cached; decode gain established by a paired probe first |
 
-Acceptance: `bundle exec rspec` green, and `rake bench:compare` shows the
-address branch and `checksummed` cases faster by more than their sample spread.
+### Stage 2 — P1 (done)
 
-### Stage 2 — P1, one API change
-
-| Item | File | Risk |
+| Item | File | Risk resolved |
 | --- | --- | --- |
-| P1-1 `zpad_int` | `lib/eth/util.rb` | low; three boundary values checked |
-| P1-3 `size` memoization | `lib/eth/abi/type.rb` | low; behaviour-preserving |
-| P1-2 `hex?` / `prefixed?` | `lib/eth/util.rb` | **API change**; `MatchData` → `Boolean`, needs CHANGELOG and release note |
+| P1-1 `zpad_int` | `lib/eth/util.rb` | boundaries checked |
+| P1-3 `size` memoization | `lib/eth/abi/type.rb` | behaviour-preserving |
+| P1-2 `hex?` / `prefixed?` | `lib/eth/util.rb` | **API change**, all call sites boolean-only, CHANGELOG entry added |
 
-Ship P1-2 last and on its own, so the return-type change is reviewable in
-isolation.
+### Stage 3 — P2 (done)
 
-### Stage 3 — P2, larger refactors
-
-`sedes` inference and the `Key` context question. Each needs its own design
-note: the first is a refactor of a recursive path, the second is a security
-trade-off.
+P2-1 has the design note above; P2-2 has the deliberate-decision record above.
 
 ### Out of scope
 
@@ -255,16 +381,32 @@ geth --dev --http --ws --ipcpath /tmp/geth.ipc &
 bundle exec rspec
 ```
 
+In this checkout `bundle exec` was unavailable (a user-global bundler `path`
+setting plus a failing native build of `psych`), so the globally installed
+`rspec` was run directly. Without `geth`, the client/contract/solidity/ENS
+suites cannot run; without `solc`, `spec/eth/solidity_spec.rb`,
+`spec/eth/contract_spec.rb`, and `spec/eth/contract/{event,initializer}_spec.rb`
+fail with `SystemCallError: Unable to find the solc compiler path!` (including
+`spec/eth/contract_spec.rb:26`, which only looks like an address test because
+the `let` block compiles a contract). Those are environment failures, not
+regressions.
+
 ## Verified, unverified, and not done
 
-- **Verified by measurement:** every baseline number; the equivalence of the
-  P0-1, P0-2 and P1-1 candidates; the `Digest::Keccak` instance-reuse failure
-  modes; the `Sedes.infer` cost split; the randomized-versus-plain context gap;
-  the fact that type pre-parsing helps encode (~2x); the fact that the decode
-  comparison was noise-dominated (spread 4.61 against a 1.2x effect) and so
-  says nothing either way.
-- **Unverified:** whether a `Type.parse` cache measurably helps the decode path
-  or a real workload; the effect of `frozen_string_literal` on the encoder
-  paths; whether the P2 items are worth their refactor cost.
-- **Not done:** no `lib/` change, no spec run against a modified library, no
-  CI integration.
+- **Verified by measurement:** every before/after number in the tables above,
+  plus the paired interleaved old-vs-new probe; the P0-1/P0-2/P1-1 equivalence
+  probes; the `Digest::Keccak` failure modes; the single-pass encoder equal to
+  `Sedes.infer` on the shapes listed in P2-1; `Key#initialize` making zero
+  `generate_key_pair` calls when `priv:` is supplied; the randomized context
+  being neither faster nor slower than a plain one beyond the noise band.
+- **Specs run:** the non-`geth`/non-`solc` subset of `spec/eth` — every
+  `*_spec.rb` plus `abi/`, `key/`, `rlp/`, `tx/`, `contract/{error,function,
+  function_input,function_output}_spec.rb`, and `ens/coin_type_spec.rb` —
+  is green: **391 examples, 0 failures**. Three of those are new and cover the
+  cache and the decode pass-through (two in `spec/eth/abi/type_spec.rb`, one in
+  `spec/eth/abi_spec.rb`). `rufo --check ./lib ./spec ./benchmark` exits 0.
+- **Unverified:** a real (non-synthetic) workload; the effect of
+  `frozen_string_literal` on the encoder paths.
+- **Not done:** no `geth`/`solc`-dependent suite was run here; no CI
+  benchmark gate; the intentionally un-frozen cache remains a documented
+  aliasing caveat.
