@@ -1,6 +1,10 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Changed
+* Perf: `Rlp::Encoder` encodes integers, strings, and arrays in one pass; custom sedes and other shapes keep the `Sedes.infer` path with unchanged errors
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19
