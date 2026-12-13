@@ -1,6 +1,10 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Changed
+* Perf: `Util.zpad_int` and `Util.serialize_int_to_big_endian` serialize integers without the RLP sedes and hex round-trip
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19
