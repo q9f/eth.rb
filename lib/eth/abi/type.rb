@@ -134,8 +134,13 @@ module Eth
 
       # Computes the size of a type if possible.
       #
+      # The size of a dynamic type is `nil`, which `@size ||= s` cannot
+      # memoize, so an explicit flag memoizes the `nil` as well and repeated
+      # `size`/`dynamic?` calls return the memoized value.
+      #
       # @return [Integer] the size of the type; or nil if not available.
       def size
+        return @size if @size_done
         s = nil
         if dimensions.empty?
           if !(["string", "bytes", "tuple"].include?(base_type) and sub_type.empty?)
@@ -146,7 +151,9 @@ module Eth
         elsif dimensions.last != 0 and !nested_sub.dynamic?
           s = dimensions.last * nested_sub.size
         end
-        @size ||= s
+        @size = s
+        @size_done = true
+        s
       end
 
       # Helpes to determine whether array is of dynamic size.

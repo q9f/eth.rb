@@ -1,6 +1,10 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Changed
+* Perf: `Abi::Type#size` memoizes dynamic (`nil`) sizes via an explicit flag, so repeated `size`/`dynamic?` calls return the memoized value instead of recomputing
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19
