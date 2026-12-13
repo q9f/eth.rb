@@ -100,8 +100,9 @@ module Eth
       # accept hex abi but decode it first
       data = Util.hex_to_bin data if Util.hex? data
 
-      # parse all types
-      parsed_types = types.map { |t| Type.parse(t) }
+      # parse all types; pre-parsed types are passed through, matching
+      # `encode`, so a caller holding `Type` instances does not pay a copy
+      parsed_types = types.map { |t| Type === t ? t : Type.parse(t) }
 
       # prepare output data
       outputs = [nil] * types.size

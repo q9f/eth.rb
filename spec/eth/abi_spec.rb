@@ -462,5 +462,14 @@ describe Abi do
       expect(Abi.decode(["int24"], "00000000000000000000000000000000000000000000000000000000000d89b4")).to eq [887220]
       expect(Abi.decode(["int24"], "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff2764c")).to eq [-887220]
     end
+
+    it "accepts pre-parsed types for decode, like encode" do
+      types = ["uint256", "address", "string"]
+      args = [42, "0x" + "ab" * 20, "hello"]
+      encoded = Abi.encode(types, args)
+      parsed = types.map { |t| Abi::Type.parse(t) }
+      expect(Abi.decode(parsed, encoded)).to eq Abi.decode(types, encoded)
+      expect(Abi.decode(parsed, encoded)).to eq args
+    end
   end
 end

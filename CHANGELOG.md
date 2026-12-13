@@ -1,6 +1,11 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Added
+* `Abi.decode` accepts pre-parsed `Abi::Type` instances, matching `Abi.encode`
+* `Abi::Type.parse` caches parsed types by type string (bounded at 1024 entries, copy-on-write); calls that pass `components` are never cached
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19
