@@ -133,8 +133,14 @@ module Eth
         case type.base_type
         when "address"
 
-          # decoded address with 0x-prefix
-          Address.new(Util.bin_to_hex data[12..-1]).to_s.downcase
+          # decoded address with 0x-prefix, lower-case and independent of
+          # the EIP-55 checksum; sized by bytesize, so multibyte input keeps
+          # the validation path with its Address::CheckSumError
+          if data.bytesize == 32
+            Util.prefix_hex(Util.bin_to_hex(data.byteslice(12, 20)))
+          else
+            Address.new(Util.bin_to_hex data[12..-1]).to_s.downcase
+          end
         when "string", "bytes"
           if type.sub_type.empty?
             size = Util.deserialize_big_endian_to_int data[0, 32]

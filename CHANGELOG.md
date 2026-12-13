@@ -1,6 +1,10 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Changed
+* Perf: `Abi::Decoder` builds decoded address words directly for correctly sized data, preserving `Address::CheckSumError` for other lengths
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19
