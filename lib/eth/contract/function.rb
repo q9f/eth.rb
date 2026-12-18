@@ -56,11 +56,30 @@ module Eth
 
     # Encodes a function call arguments
     #
+    # With the native backend enabled, the parsed input types are compiled
+    # into an eth-native schema once and reused for every call.
+    #
     # @param args [Array] function arguments
     # @return [String] encoded function call data
     def encode_call(*args)
       types = inputs.map(&:parsed_type)
       encoded_str = Util.bin_to_hex(Eth::Abi.encode(types, args))
+      Util.prefix_hex(signature + (encoded_str.empty? ? "0" * 64 : encoded_str))
+    end
+
+    # Compiles the input types into an eth-native ABI schema once and encodes
+    # the call with it. Requires the eth-native gem; the compiled schema is
+    # memoized, so repeated calls skip descriptor construction entirely.
+    #
+    # @param args [Array] function arguments
+    # @return [String] encoded function call data
+    # @raise [Eth::Native::Abi::UnsupportedType] when a fallback schema is
+    #     produced (unsupported base types); the call then routes through
+    #     the pure-Ruby encoder.
+    def encode_call_native(*args)
+      @native_schema ||= Eth::Native::Abi.compile(inputs.map(&:parsed_type))
+      encoded = @native_schema.encode(args)
+      encoded_str = Util.bin_to_hex(encoded)
       Util.prefix_hex(signature + (encoded_str.empty? ? "0" * 64 : encoded_str))
     end
 
