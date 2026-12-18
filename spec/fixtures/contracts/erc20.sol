@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Contracts (v4.8.0 - simplified)
 
-pragma solidity ^0.8;
+pragma solidity >=0.8.0 <0.10.0;
 
 // Do not use this contract in production! It's untested and
 // modified for this specific test-suite! It contains insecure
