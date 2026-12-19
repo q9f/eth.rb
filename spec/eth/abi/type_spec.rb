@@ -97,6 +97,19 @@ describe Abi::Type do
       expect(Abi::Type.parse("tuple[10]", [{ "type" => "uint256" }]).size).to eq(320)
     end
 
+    it "memoizes nil sizes, including fixed-size arrays of dynamic subtypes" do
+      dynamic_type = Abi::Type.parse("string")
+      expect(dynamic_type.size).to be_nil
+      expect(dynamic_type.instance_variable_get(:@size_done)).to be true
+      expect(dynamic_type.instance_variable_get(:@size)).to be_nil
+
+      # `string[3]` is a fixed-size array whose size is still `nil`
+      fixed_array = Abi::Type.parse("string[3]")
+      expect(fixed_array.size).to be_nil
+      expect(fixed_array.instance_variable_get(:@size_done)).to be true
+      expect(fixed_array.instance_variable_get(:@size)).to be_nil
+    end
+
     it "can nest sub types" do
 
       # https://github.com/cryptape/ruby-ethereum-abi/blob/90d4fa3fc6b568581165eaacdc506b9b9b49e520/test/abi/type_test.rb#L50
