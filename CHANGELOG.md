@@ -1,6 +1,11 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Changed
+* **Breaking:** `Util.hex?` now returns `true`/`false` instead of `MatchData`/`nil`
+* **Breaking:** `Util.prefixed?` now returns `true`/`false` instead of `MatchData`/`nil`
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19
