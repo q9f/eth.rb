@@ -120,13 +120,17 @@ module Eth
       unless num.is_a? Integer and num >= 0 and num <= Constant::UINT_MAX
         raise ArgumentError, "Integer invalid or out of range: #{num}"
       end
-      Rlp::Sedes.big_endian_int.serialize num
+      return Constant::BYTE_EMPTY if num == 0
+      hex = num.to_s(16)
+      hex = "0#{hex}" if hex.size.odd?
+      [hex].pack("H*")
     end
 
     # Converts an integer to big endian.
     #
     # @param num [Integer] integer to be converted.
     # @return [String] packed, big-endian integer string.
+    # @raise [TypeError] if value is not a string or string is not hex.
     def int_to_big_endian(num)
       hex = if hex? num
           remove_hex_prefix num
@@ -134,7 +138,8 @@ module Eth
           num.to_s(16)
         end
       hex = "0#{hex}" if hex.size.odd?
-      hex_to_bin hex
+      raise TypeError, "Non-hexadecimal digit found" unless hex.match? /\A[0-9a-fA-F]*\z/
+      [hex].pack("H*")
     end
 
     # Deserializes big endian data string to integer.
@@ -245,7 +250,16 @@ module Eth
     # @param len [Integer] number of symbols for the final string.
     # @return [String] a zero-padded serialized string of wanted size.
     def zpad_int(num, len = 32)
-      zpad serialize_int_to_big_endian(num), len
+      num = num.to_i(16) if hex? num
+      unless num.is_a? Integer and num >= 0 and num <= Constant::UINT_MAX
+        raise ArgumentError, "Integer invalid or out of range: #{num}"
+      end
+      return Constant::BYTE_ZERO * len if num == 0
+      hex = num.to_s(16)
+      hex = "0#{hex}" if hex.size.odd?
+      bin = [hex].pack("H*")
+      return bin if bin.size >= len
+      Constant::BYTE_ZERO * (len - bin.size) + bin
     end
   end
 end
