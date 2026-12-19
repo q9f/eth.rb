@@ -1,6 +1,10 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Changed
+* Perf: `Address#checksummed` compares bytes instead of scanning 40 characters per address
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19

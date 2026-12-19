@@ -67,11 +67,21 @@ module Eth
     def checksummed
       raise CheckSumError, "Invalid address: #{address}" unless matches_any_format?
 
-      cased = unprefixed.chars.zip(checksum.chars).map do |char, check|
-        check.match(/[0-7]/) ? char.downcase : char.upcase
+      # EIP-55 upper-cases a hex character when the corresponding nibble of
+      # the keccak hash is 8 or higher. Comparing bytes avoids rebuilding
+      # `chars.zip(checksum.chars)` and running a regular expression for each
+      # of the 40 characters of every address.
+      un = unprefixed
+      check = checksum
+      cased = +""
+      i = 0
+      while i < 40
+        char = un[i]
+        cased << ((check.getbyte(i) - 48) < 8 ? char.downcase : char.upcase)
+        i += 1
       end
 
-      Util.prefix_hex cased.join
+      Util.prefix_hex cased
     end
 
     alias :to_s :checksummed
@@ -90,17 +100,17 @@ module Eth
 
     # Checks whether the address is all upper-case.
     def all_uppercase?
-      address.match /(?:0[xX])[A-F0-9]{40}/
+      address.match? /(?:0[xX])[A-F0-9]{40}/
     end
 
     # Checks whether the address is all lower-case.
     def all_lowercase?
-      address.match /(?:0[xX])[a-f0-9]{40}/
+      address.match? /(?:0[xX])[a-f0-9]{40}/
     end
 
     # Checks whether the address matches any known format.
     def matches_any_format?
-      address.match /\A(?:0[xX])[a-fA-F0-9]{40}\z/
+      address.match? /\A(?:0[xX])[a-fA-F0-9]{40}\z/
     end
 
     # Computes the checksum of the address.
