@@ -13,6 +13,7 @@
 # limitations under the License.
 
 require "rbsecp256k1"
+require "eth/key"
 
 # Provides the {Eth} module.
 module Eth
@@ -67,7 +68,7 @@ module Eth
     # @return [String] a hexa-decimal, uncompressed public key.
     # @raise [SignatureError] if signature is of invalid size or invalid v.
     def recover(blob, signature, chain_id = Chain::ETHEREUM)
-      context = Secp256k1::Context.new
+      context = Key.context
       r, s, v = dissect signature
       v = v.to_i(16)
       if !Chain.ledger? v and !Chain.legacy? v

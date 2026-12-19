@@ -55,6 +55,47 @@ describe Key do
     end
   end
 
+  describe "shared libsecp256k1 context" do
+    before do
+      Key.instance_variable_set :@context, nil
+      Key.instance_variable_set :@context_pid, nil
+      Key.instance_variable_set :@context_operations, 0
+    end
+
+    it "builds one randomized, process-wide instance on first use" do
+
+      # the randomized factory, not the plain `Secp256k1::Context.new`
+      expect(Secp256k1::Context).to receive(:create).and_call_original
+      first = Key.context
+
+      # handed out repeatedly from the memoized instance
+      expect(Key.context).to equal first
+    end
+
+    it "replaces the context when the process id changed, as after a fork" do
+      first = Key.context
+
+      # a fork child inherits the parent's context object and state
+      Key.instance_variable_set :@context_pid, -1
+      expect(Key.context).not_to equal first
+    end
+
+    it "replaces the context when the secret-key operation budget is spent" do
+      first = Key.context
+      Key.instance_variable_set :@context_operations, Key::CONTEXT_OPERATIONS_PER_RANDOMIZATION
+      expect(Key.context).not_to equal first
+    end
+
+    it "counts key creation and signing against the renewal budget" do
+      Key.context
+      spent = Key.instance_variable_get :@context_operations
+
+      key = Key.new
+      key.sign Util.keccak256("Lorem, Ipsum!")
+      expect(Key.instance_variable_get(:@context_operations)).to eq spent + 2
+    end
+  end
+
   describe ".sign" do
     subject(:heidi) { Key.new }
     let(:blob) { Util.keccak256 "Lorem, Ipsum!" }

@@ -1,6 +1,10 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Changed
+* Perf: `Key`, `Key#sign`, and `Signature.recover` share one randomized secp256k1 context created on first use, replaced with a fresh context every 100 secret-key operations and after a fork (blinding renewal as defense in depth); `Key.new(priv:)` no longer generates and discards a random key pair
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19
