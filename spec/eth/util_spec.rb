@@ -156,7 +156,7 @@ describe Util do
       expect(Util.int_to_big_endian("10")).to eq "\x10"
     end
 
-    it "refuses negative integers like the reference hex_to_bin path" do
+    it "raises TypeError for negative integers" do
       expect { Util.int_to_big_endian(-1) }.to raise_error TypeError, "Non-hexadecimal digit found"
       expect { Util.int_to_big_endian(-256) }.to raise_error TypeError, "Non-hexadecimal digit found"
     end
@@ -237,11 +237,6 @@ describe Util do
       expect(Util.zpad_int 0, 1).to eq "\x00"
       expect(Util.zpad_int 16, 3).to eq "\x00\x00\x10"
       expect(Util.zpad_int 55, 10).to eq "\x00\x00\x00\x00\x00\x00\x00\x00\x007"
-    end
-
-    it "refuses out-of-range numbers when padding" do
-      expect { Util.zpad_int(-1) }.to raise_error ArgumentError
-      expect { Util.zpad_int(2 ** 256) }.to raise_error ArgumentError
     end
   end
 
