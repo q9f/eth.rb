@@ -95,19 +95,20 @@ module Eth
     # Checks if a string is hexadecimal.
     #
     # @param str [String] a string to be checked.
-    # @return [MatchData, nil] a match if true; `nil` if not.
+    # @return [Boolean] true if hexadecimal; `false` if not.
+    # @raise [ArgumentError] if `str` has an invalid encoding.
     def hex?(str)
-      return unless str.is_a? String
-      str = remove_hex_prefix str
-      str.match /\A[0-9a-fA-F]*\z/
+      return false unless str.is_a? String
+      str.match? /\A(?:0[xX])?[0-9a-fA-F]*\z/
     end
 
     # Checks if a string is prefixed with `0x`.
     #
     # @param hex [String] a string to be checked.
-    # @return [String] a match if true; `nil` if not.
+    # @return [Boolean] true if prefixed with `0x` or `0X`; `false` if not.
+    # @raise [ArgumentError] if `hex` has an invalid encoding.
     def prefixed?(hex)
-      hex.match /\A0x/i
+      hex.match? /\A0x/i
     end
 
     # Serializes an unsigned integer to big endian.

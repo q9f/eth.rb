@@ -7,13 +7,13 @@ describe Util do
     it "can create ethereum address from random keys" do
       alice = Util.public_key_to_address Key.new.public_bytes
       expect(alice).to be
-      expect(Util.prefixed? alice.to_s).to be_truthy
+      expect(Util.prefixed? alice.to_s).to be true
       expect(alice.checksummed.size).to eq 42
 
       # same as alice but trying to insert hex
       bob = Util.public_key_to_address Key.new.public_hex
       expect(bob).to be
-      expect(Util.prefixed? bob.to_s).to be_truthy
+      expect(Util.prefixed? bob.to_s).to be true
       expect(bob.checksummed.size).to eq 42
     end
 
@@ -113,17 +113,33 @@ describe Util do
     it "can determine prefixed and unprefixed hexa-decimal strings" do
 
       # Ensure we can detect hexa-decimal strings.
-      expect(Util.hex? "f77a7b601a1902ce8fb866fb304527f6").to be_truthy
-      expect(Util.hex? "B7ktIsrmF4DCxsOVhRmmBMh8ArXRs2I6").to be_falsy
+      expect(Util.hex? "f77a7b601a1902ce8fb866fb304527f6").to be true
+      expect(Util.hex? "B7ktIsrmF4DCxsOVhRmmBMh8ArXRs2I6").to be false
 
       # Ensure we can detect hexa-decimal prefixes.
-      expect(Util.prefixed? "0x94ead6c8ca752be9383610ee078961").to be_truthy
-      expect(Util.prefixed? "0X94ead6c8ca752be9383610ee078961").to be_truthy
-      expect(Util.prefixed? "563df9c4690a3be20b5abc9c6705c4c7").to be_falsy
+      expect(Util.prefixed? "0x94ead6c8ca752be9383610ee078961").to be true
+      expect(Util.prefixed? "0X94ead6c8ca752be9383610ee078961").to be true
+      expect(Util.prefixed? "563df9c4690a3be20b5abc9c6705c4c7").to be false
 
       # Ensure we can add and remove prefixes.
-      expect(Util.prefixed? Util.remove_hex_prefix "0xa6cae631a6b7121648cc940613208e").to be_falsy
-      expect(Util.prefixed? Util.prefix_hex "fe204081a3959ad1b68a4a671ba5d141").to be_truthy
+      expect(Util.prefixed? Util.remove_hex_prefix "0xa6cae631a6b7121648cc940613208e").to be false
+      expect(Util.prefixed? Util.prefix_hex "fe204081a3959ad1b68a4a671ba5d141").to be true
+    end
+
+    it "returns false for non-string hex inputs" do
+      expect(Util.hex? nil).to be false
+      expect(Util.hex? 1234).to be false
+    end
+
+    it "rejects a trailing newline" do
+      expect(Util.hex? "f77a7b601a1902ce8fb866fb304527f6\n").to be false
+      expect(Util.hex? "0xf77a7b601a1902ce8fb866fb304527f6\n").to be false
+    end
+
+    it "rejects invalidly encoded strings" do
+      invalid = "\xFF".dup.force_encoding Encoding::UTF_8
+      expect { Util.hex? invalid }.to raise_error ArgumentError
+      expect { Util.prefixed? invalid }.to raise_error ArgumentError
     end
   end
 
