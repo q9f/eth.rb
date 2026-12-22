@@ -19,10 +19,10 @@ module Eth
   MAJOR = 0.freeze
 
   # Defines the minor version of the {Eth} module.
-  MINOR = 5.freeze
+  MINOR = 6.freeze
 
   # Defines the patch version of the {Eth} module.
-  PATCH = 19.freeze
+  PATCH = 0.freeze
 
   # Defines the version string of the {Eth} module.
   VERSION = [MAJOR, MINOR, PATCH].join(".").freeze

@@ -96,6 +96,7 @@ module Eth
     #
     # @param str [String] a string to be checked.
     # @return [Boolean] true if hexadecimal; `false` if not.
+    # @raise [ArgumentError] if `str` has an invalid encoding.
     def hex?(str)
       return false unless str.is_a? String
       str.match? /\A(?:0[xX])?[0-9a-fA-F]*\z/
@@ -105,8 +106,9 @@ module Eth
     #
     # @param hex [String] a string to be checked.
     # @return [Boolean] true if prefixed with `0x` or `0X`; `false` if not.
+    # @raise [ArgumentError] if `hex` has an invalid encoding.
     def prefixed?(hex)
-      hex.start_with? "0x", "0X"
+      hex.match? /\A0x/i
     end
 
     # Serializes an unsigned integer to big endian.
