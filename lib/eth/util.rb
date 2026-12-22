@@ -120,13 +120,18 @@ module Eth
       unless num.is_a? Integer and num >= 0 and num <= Constant::UINT_MAX
         raise ArgumentError, "Integer invalid or out of range: #{num}"
       end
-      Rlp::Sedes.big_endian_int.serialize num
+      return Constant::BYTE_EMPTY if num == 0
+      hex = num.to_s(16)
+      hex = "0#{hex}" if hex.size.odd?
+      [hex].pack("H*")
     end
 
     # Converts an integer to big endian.
     #
     # @param num [Integer] integer to be converted.
     # @return [String] packed, big-endian integer string.
+    # @raise [TypeError] if num is a negative integer.
+    # @raise [ArgumentError] if num is not an Integer or a hexadecimal String.
     def int_to_big_endian(num)
       hex = if hex? num
           remove_hex_prefix num
@@ -134,7 +139,8 @@ module Eth
           num.to_s(16)
         end
       hex = "0#{hex}" if hex.size.odd?
-      hex_to_bin hex
+      raise TypeError, "Non-hexadecimal digit found" unless hex.match?(/\A[0-9a-fA-F]*\z/)
+      [hex].pack("H*")
     end
 
     # Deserializes big endian data string to integer.

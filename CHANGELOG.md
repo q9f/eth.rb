@@ -1,6 +1,10 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Changed
+* Perf: `Util.serialize_int_to_big_endian` packs integer bytes directly without the RLP sedes; `Util.int_to_big_endian` avoids the `hex_to_bin` round-trip
+
 ## [0.5.19]
 ### Changed
 * Bump version to 0.5.19

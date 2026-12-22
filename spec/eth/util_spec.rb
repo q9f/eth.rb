@@ -156,6 +156,11 @@ describe Util do
       expect(Util.int_to_big_endian("10")).to eq "\x10"
     end
 
+    it "raises TypeError for negative integers" do
+      expect { Util.int_to_big_endian(-1) }.to raise_error TypeError, "Non-hexadecimal digit found"
+      expect { Util.int_to_big_endian(-256) }.to raise_error TypeError, "Non-hexadecimal digit found"
+    end
+
     it "can raises if integers are invalid" do
       negative_ints = [-1, -100, -255, -256, -2342423]
       negative_ints.each do |n|
