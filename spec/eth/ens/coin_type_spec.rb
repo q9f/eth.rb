@@ -9,6 +9,7 @@ describe Ens::CoinType do
     expect(Ens::CoinType::ETHEREUM_CLASSIC).to eq 61
     expect(Ens::CoinType::ROOTSTOCK).to eq 137
     expect(Ens::CoinType::BITCOIN_CASH).to eq 145
+    expect(Ens::CoinType::NANO).to eq 165
     expect(Ens::CoinType::BINANCE).to eq 714
   end
 end
