@@ -43,6 +43,9 @@ module Eth
       # ENS coin type for Bitcoin Cash.
       BITCOIN_CASH = 145.freeze
 
+      # ENS coin type for Nano.
+      NANO = 165.freeze
+
       # ENS coin type for Binance.
       BINANCE = 714.freeze
     end
